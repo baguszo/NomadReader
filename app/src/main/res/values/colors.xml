@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_dark">#121316</color>
+    <color name="card_dark">#1C1E24</color>
+    <color name="amber_primary">#F59E0B</color>
+    <color name="amber_light">#FBBF24</color>
+    <color name="text_main">#F3F4F6</color>
+    <color name="text_sub">#9CA3AF</color>
+    <color name="highlight_bg">#3B2E1A</color>
+</resources>
