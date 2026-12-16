@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_dark"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="📖 Nomad Audio Reader"
+            android:textColor="@color/amber_light"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnOpenFile"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:backgroundTint="@color/amber_primary"
+            android:text="📂 เปิด .docx"
+            android:textColor="@color/bg_dark"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Voice & Controls Card -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/card_dark"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:layout_marginBottom="8dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🎙️ เลือกเสียงอ่านในเครื่อง (เลือกเสียงผู้ชาย th-th / เสียง II):"
+            android:textColor="@color/text_sub"
+            android:textSize="12sp" />
+
+        <Spinner
+            android:id="@+id/spinnerVoices"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="6dp"
+            android:backgroundTint="@color/amber_primary" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/tvRate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ความเร็ว: 0.95x"
+                android:textColor="@color/text_main"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/seekRate"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="150"
+                android:progress="45" />
+
+            <TextView
+                android:id="@+id/tvPitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ทุ้ม: 0.92"
+                android:textColor="@color/text_main"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/seekPitch"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="100"
+                android:progress="42" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Status Bar -->
+    <TextView
+        android:id="@+id/tvStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="พร้อมอ่าน • กดเปิดไฟล์ .docx หรือเลือกตอนจากสารบัญ"
+        android:textColor="@color/amber_light"
+        android:textSize="12sp"
+        android:paddingBottom="6dp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <!-- Story Paragraphs List -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recyclerStory"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingBottom="12dp" />
+
+    <!-- Bottom Player Bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/card_dark"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:padding="8dp">
+
+        <Button
+            android:id="@+id/btnToc"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:backgroundTint="#2D3139"
+            android:text="📑 สารบัญ"
+            android:textColor="@color/amber_light"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnPrev"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="#2D3139"
+            android:text="⏮"
+            android:textColor="@color/text_main" />
+
+        <Button
+            android:id="@+id/btnPlayPause"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_marginHorizontal="6dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/amber_primary"
+            android:text="▶ เริ่มอ่าน"
+            android:textColor="@color/bg_dark"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnNext"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:backgroundTint="#2D3139"
+            android:text="⏭"
+            android:textColor="@color/text_main" />
+    </LinearLayout>
+</LinearLayout>
