@@ -135,7 +135,15 @@
             android:backgroundTint="#2D3139"
             android:text="📑 สารบัญ"
             android:textColor="@color/amber_light"
-            android:textSize="13sp" />
+
+<Button
+    android:id="@+id/btnTimer"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:text="⏱"
+    android:layout_marginStart="6dp"
+    android:backgroundTint="#2D2D35"
+    android:textColor="#FFC107" />
 
         <Button
             android:id="@+id/btnPrev"
