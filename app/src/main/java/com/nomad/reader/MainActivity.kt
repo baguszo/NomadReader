@@ -2,8 +2,11 @@ package com.nomad.reader
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
+import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -28,7 +31,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var tts: TextToSpeech
     private var ttsReady = false
-    private var thaiVoices: List<Voice> = emptyList()
+    private var availableVoices: List<Voice> = emptyList()
+    private var defaultThaiMaleVoice: Voice? = null
+    private var defaultBritishMaleVoice: Voice? = null
+    private var isAutoLanguageMode = true
+
+    private lateinit var prefs: SharedPreferences
+    private var currentDocUri: String? = null
+    private var sleepTimer: CountDownTimer? = null
+    private var isTimerRunning = false
 
     private lateinit var spinnerVoices: Spinner
     private lateinit var seekRate: SeekBar
@@ -38,6 +49,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var tvStatus: TextView
     private lateinit var recyclerStory: RecyclerView
     private lateinit var btnPlayPause: Button
+    private lateinit var btnTimer: Button
 
     private var paragraphs = mutableListOf<String>()
     private var tocEntries = mutableListOf<Pair<String, Int>>()
@@ -47,18 +59,32 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var isPlaying = false
     private var speechRate = 0.95f
     private var speechPitch = 0.92f
+    private var savedVoicePos = 0
 
     private var wakeLock: PowerManager.WakeLock? = null
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var adapter: StoryAdapter
 
     private val openDocxLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let { loadDocxFromUri(it) }
+        uri?.let {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    it,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+            loadDocxFromUri(it, isAutoReload = false)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        prefs = getSharedPreferences("NomadReaderPrefs", Context.MODE_PRIVATE)
+        speechRate = prefs.getFloat("speech_rate", 0.95f)
+        speechPitch = prefs.getFloat("speech_pitch", 0.92f)
+        savedVoicePos = prefs.getInt("voice_pos", 0)
 
         spinnerVoices = findViewById(R.id.spinnerVoices)
         seekRate = findViewById(R.id.seekRate)
@@ -68,14 +94,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tvStatus = findViewById(R.id.tvStatus)
         recyclerStory = findViewById(R.id.recyclerStory)
         btnPlayPause = findViewById(R.id.btnPlayPause)
+        btnTimer = findViewById(R.id.btnTimer)
+
+        // Sync saved speed & pitch to UI
+        seekRate.progress = ((speechRate - 0.5f) * 100).toInt().coerceIn(0, seekRate.max)
+        seekPitch.progress = ((speechPitch - 0.5f) * 100).toInt().coerceIn(0, seekPitch.max)
+        tvRate.text = String.format(Locale.US, "ความเร็ว: %.2fx", speechRate)
+        tvPitch.text = String.format(Locale.US, "ทุ้ม: %.2f", speechPitch)
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NomadReader::TTSWakeLock")
 
         tts = TextToSpeech(this, this, "com.google.android.tts")
 
-        paragraphs.add("ยินดีต้อนรับครับกัปตัน! กดปุ่ม '📂 เปิด .docx' ด้านบนเพื่อเลือกไฟล์นิยายแด๊กกบฉบับรวมเล่มได้เลยครับ")
-        paragraphs.add("แอปนี้เชื่อมต่อตรงกับระบบเสียงในเครื่อง Android สามารถเลือกเสียงผู้ชายภาษาไทย และล็อกหน้าจอฟังต่อเนื่องได้ยาวๆ ครับ")
+        paragraphs.add("ยินดีต้อนรับครับกัปตัน! กดปุ่ม '📂 เปิด .docx' ด้านบนเพื่อเลือกไฟล์นิยายได้เลยครับ")
+        paragraphs.add("Welcome back, Captain. Both Thai and British English voices are ready, along with Auto-Bookmark and Sleep Timer.")
 
         adapter = StoryAdapter(paragraphs) { clickedIndex ->
             val targetIdx = tocLineMap[clickedIndex] ?: clickedIndex
@@ -92,6 +125,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         findViewById<Button>(R.id.btnToc).setOnClickListener { showTocDialog() }
+        btnTimer.setOnClickListener { showSleepTimerDialog() }
+
         findViewById<Button>(R.id.btnPrev).setOnClickListener {
             if (currentIndex > 0) jumpToParagraph(currentIndex - 1, isPlaying)
         }
@@ -107,6 +142,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 speechRate = 0.5f + (progress / 100f)
                 tvRate.text = String.format(Locale.US, "ความเร็ว: %.2fx", speechRate)
+                prefs.edit().putFloat("speech_rate", speechRate).apply()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -116,10 +152,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 speechPitch = 0.5f + (progress / 100f)
                 tvPitch.text = String.format(Locale.US, "ทุ้ม: %.2f", speechPitch)
+                prefs.edit().putFloat("speech_pitch", speechPitch).apply()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
+
+        // Auto-reload last opened file if available
+        val lastUriStr = prefs.getString("last_doc_uri", null)
+        if (!lastUriStr.isNullOrEmpty()) {
+            try {
+                val uri = Uri.parse(lastUriStr)
+                loadDocxFromUri(uri, isAutoReload = true)
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onInit(status: Int) {
@@ -128,37 +174,51 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             ttsReady = true
 
             val allVoices = tts.voices ?: emptySet()
-            thaiVoices = allVoices.filter { it.locale.language == "th" }
-                .sortedBy { it.name }
+            val thaiList = allVoices.filter { it.locale.language == "th" }.sortedBy { it.name }
+            val ukList = allVoices.filter {
+                it.locale.language == "en" && it.locale.country.equals("GB", ignoreCase = true)
+            }.sortedBy { it.name }
 
-            val voiceLabels = if (thaiVoices.isNotEmpty()) {
-                thaiVoices.mapIndexed { idx, v ->
-                    val tag = when {
-                        v.name.contains("htm", true) || v.name.contains("male", true) -> " [โทนชาย/ทุ้ม]"
-                        v.name.contains("network", true) -> " [ออนไลน์ HD]"
-                        else -> " [เสียงในเครื่อง]"
-                    }
-                    "เสียงที่ ${idx + 1}: ${v.name}$tag"
+            defaultThaiMaleVoice = thaiList.firstOrNull {
+                it.name.contains("htm", true) || it.name.contains("male", true)
+            } ?: thaiList.firstOrNull()
+
+            defaultBritishMaleVoice = ukList.firstOrNull {
+                it.name.contains("gbd", true) || it.name.contains("rjs", true) || it.name.contains("male", true)
+            } ?: ukList.firstOrNull()
+
+            availableVoices = thaiList + ukList
+
+            val voiceLabels = mutableListOf("🤖 อัตโนมัติ (ชายไทย + ชาย British UK)")
+            availableVoices.forEachIndexed { idx, v ->
+                val langBadge = if (v.locale.language == "th") "TH" else "UK"
+                val toneTag = when {
+                    v.name.contains("htm", true) || v.name.contains("gbd", true) ||
+                    v.name.contains("rjs", true) || v.name.contains("male", true) -> " [โทนชาย/ทุ้ม]"
+                    v.name.contains("network", true) -> " [ออนไลน์ HD]"
+                    else -> ""
                 }
-            } else {
-                listOf("เสียงภาษาไทยเริ่มต้นของระบบ (th-TH)")
+                voiceLabels.add("[$langBadge] เสียงที่ ${idx + 1}: ${v.name}$toneTag")
             }
 
             val spinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, voiceLabels)
             spinnerVoices.adapter = spinnerAdapter
 
-            val maleIdx = thaiVoices.indexOfFirst { it.name.contains("htm", true) || it.name.contains("male", true) }
-            if (maleIdx >= 0) {
-                spinnerVoices.setSelection(maleIdx)
-                tts.voice = thaiVoices[maleIdx]
-            }
+            val safePos = savedVoicePos.coerceIn(0, voiceLabels.size - 1)
+            spinnerVoices.setSelection(safePos)
 
             spinnerVoices.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                    if (thaiVoices.isNotEmpty() && pos < thaiVoices.size) {
-                        tts.voice = thaiVoices[pos]
-                        if (isPlaying) speakCurrentParagraph()
+                    prefs.edit().putInt("voice_pos", pos).apply()
+                    if (pos == 0) {
+                        isAutoLanguageMode = true
+                    } else {
+                        isAutoLanguageMode = false
+                        val selectedVoice = availableVoices[pos - 1]
+                        tts.language = selectedVoice.locale
+                        tts.voice = selectedVoice
                     }
+                    if (isPlaying) speakCurrentParagraph()
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
@@ -170,6 +230,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         if (isPlaying) {
                             if (currentIndex < paragraphs.size - 1) {
                                 currentIndex++
+                                saveBookmark()
                                 adapter.setActiveIndex(currentIndex)
                                 recyclerStory.smoothScrollToPosition(currentIndex)
                                 handler.postDelayed({ speakCurrentParagraph() }, 380)
@@ -188,7 +249,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun loadDocxFromUri(uri: Uri) {
+    private fun saveBookmark() {
+        currentDocUri?.let { uriStr ->
+            prefs.edit()
+                .putString("last_doc_uri", uriStr)
+                .putInt("bookmark_$uriStr", currentIndex)
+                .apply()
+        }
+    }
+
+    private fun loadDocxFromUri(uri: Uri, isAutoReload: Boolean) {
         try {
             pauseReading()
             val extracted = mutableListOf<String>()
@@ -205,18 +275,30 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
 
             if (extracted.isNotEmpty()) {
+                currentDocUri = uri.toString()
+                prefs.edit().putString("last_doc_uri", currentDocUri).apply()
+
                 paragraphs.clear()
                 paragraphs.addAll(extracted)
                 buildSmartToc()
-                currentIndex = 0
-                adapter.setActiveIndex(0)
+
+                val savedIndex = prefs.getInt("bookmark_$currentDocUri", 0)
+                currentIndex = if (savedIndex in paragraphs.indices) savedIndex else 0
+
+                adapter.setActiveIndex(currentIndex)
                 adapter.notifyDataSetChanged()
-                recyclerStory.scrollToPosition(0)
-                tvStatus.text = "โหลดสำเร็จ ${paragraphs.size} ย่อหน้า • พบสารบัญ ${tocEntries.size} ตอน"
-                Toast.makeText(this, "โหลดนิยายสำเร็จ (${tocEntries.size} ตอน)", Toast.LENGTH_SHORT).show()
+                recyclerStory.scrollToPosition(currentIndex)
+
+                val resumeMsg = if (currentIndex > 0) " • วาร์ปมาที่ย่อหน้า ${currentIndex + 1}" else ""
+                tvStatus.text = "โหลดสำเร็จ ${paragraphs.size} ย่อหน้า • ${tocEntries.size} ตอน$resumeMsg"
+                if (!isAutoReload) {
+                    Toast.makeText(this, "โหลดสำเร็จ$resumeMsg", Toast.LENGTH_SHORT).show()
+                }
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "เกิดข้อผิดพลาดในการอ่านไฟล์: ${e.message}", Toast.LENGTH_LONG).show()
+            if (!isAutoReload) {
+                Toast.makeText(this, "เกิดข้อผิดพลาดในการอ่านไฟล์: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -260,7 +342,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tocEntries.clear()
         tocLineMap.clear()
 
-        val chapterRegex = Regex("^(•\\s*)?(บทที่|ตอนพิเศษ|ตอนที่|ภาคพิเศษ|บทนำ|บทส่งท้าย)\\s*.*")
+        val chapterRegex = Regex("^(•\\s*)?(บทที่|ตอนพิเศษ|ตอนที่|ภาคพิเศษ|บทนำ|บทส่งท้าย|Chapter|Part|Prologue|Epilogue)\\s*.*", RegexOption.IGNORE_CASE)
         val rawMatches = mutableListOf<Pair<String, Int>>()
 
         paragraphs.forEachIndexed { idx, text ->
@@ -302,9 +384,47 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             .show()
     }
 
+    private fun showSleepTimerDialog() {
+        val options = arrayOf("15 นาที", "30 นาที", "45 นาที", "60 นาที", "ยกเลิกตัวจับเวลา")
+        val minutes = intArrayOf(15, 30, 45, 60, 0)
+
+        AlertDialog.Builder(this)
+            .setTitle("⏱ ตั้งเวลาปิดเสียงอัตโนมัติ")
+            .setItems(options) { _, which ->
+                sleepTimer?.cancel()
+                val mins = minutes[which]
+                if (mins == 0) {
+                    isTimerRunning = false
+                    btnTimer.text = "⏱"
+                    Toast.makeText(this, "ยกเลิกตัวจับเวลาแล้วครับ", Toast.LENGTH_SHORT).show()
+                } else {
+                    isTimerRunning = true
+                    val millis = mins * 60 * 1000L
+                    sleepTimer = object : CountDownTimer(millis, 60000L) {
+                        override fun onTick(remainingMs: Long) {
+                            val remMin = ((remainingMs + 59999L) / 60000L).toInt()
+                            btnTimer.text = "⏱${remMin}น."
+                        }
+                        override fun onFinish() {
+                            isTimerRunning = false
+                            btnTimer.text = "⏱"
+                            pauseReading()
+                            saveBookmark()
+                            tvStatus.text = "ครบเวลาที่ตั้งไว้แล้ว พักผ่อนฝันดีครับกัปตัน!"
+                            Toast.makeText(this@MainActivity, "ครบเวลา Sleep Timer แล้วครับ", Toast.LENGTH_SHORT).show()
+                        }
+                    }.start()
+                    Toast.makeText(this, "ตั้งเวลาปิดอัตโนมัติใน $mins นาทีครับ", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("ปิด", null)
+            .show()
+    }
+
     private fun jumpToParagraph(index: Int, autoPlay: Boolean) {
         if (index in paragraphs.indices) {
             currentIndex = index
+            saveBookmark()
             adapter.setActiveIndex(currentIndex)
             recyclerStory.scrollToPosition(currentIndex)
             if (autoPlay) startReading()
@@ -325,16 +445,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         isPlaying = false
         btnPlayPause.text = "▶ อ่านต่อ"
         handler.removeCallbacksAndMessages(null)
+        saveBookmark()
         if (ttsReady) tts.stop()
         if (wakeLock?.isHeld == true) {
             wakeLock?.release()
         }
     }
 
+    private fun isEnglishParagraph(text: String): Boolean {
+        val thaiChars = text.count { it in '\u0E00'..'\u0E7F' }
+        val latinChars = text.count { it in 'A'..'Z' || it in 'a'..'z' }
+        return latinChars > 0 && thaiChars == 0
+    }
+
     private fun speakCurrentParagraph() {
         if (!isPlaying || currentIndex !in paragraphs.indices) return
         val rawText = paragraphs[currentIndex]
-        tvStatus.text = "กำลังอ่าน [${currentIndex + 1}/${paragraphs.size}]: $rawText"
+
+        if (isAutoLanguageMode) {
+            if (isEnglishParagraph(rawText)) {
+                tts.language = Locale.UK
+                defaultBritishMaleVoice?.let { tts.voice = it }
+            } else {
+                tts.language = Locale("th", "TH")
+                defaultThaiMaleVoice?.let { tts.voice = it }
+            }
+        }
+
+        val langIndicator = if (isEnglishParagraph(rawText) && isAutoLanguageMode) "[UK]" else ""
+        tvStatus.text = "กำลังอ่าน $langIndicator [${currentIndex + 1}/${paragraphs.size}]: $rawText"
 
         val processedText = rawText
             .replace("...", " , ")
@@ -357,6 +496,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        sleepTimer?.cancel()
         pauseReading()
         if (::tts.isInitialized) {
             tts.shutdown()
