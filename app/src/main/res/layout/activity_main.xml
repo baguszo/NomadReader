@@ -134,7 +134,7 @@
             android:layout_height="44dp"
             android:backgroundTint="#2D3139"
             android:text="📑 สารบัญ"
-            android:textColor="@color/amber_light"
+            android:textColor="@color/amber_light" />
 
 <Button
     android:id="@+id/btnTimer"
